@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "server": "json-server db.json --port 3000",
+    "auth-server": "node server/auth-server.js",
     "app": "npm run server && npm run dev"
   },
   "dependencies": {

@@ -9,6 +9,7 @@ import {
   getStudents,
   updateStudent,
 } from "../../services/studentServicesByAxios";
+import { getErrorMessage } from "../../services/api";
 
 // ---------------------------------------------------------------------------
 // Async thunks: functions for async work (API calls).
@@ -17,21 +18,43 @@ import {
 //   students/fetchAll/fulfilled -> success, action.payload = returned value
 //   students/fetchAll/rejected  -> error,   action.error / action.payload
 // ---------------------------------------------------------------------------
+// rejectWithValue(getErrorMessage(error)) -> the server's message, e.g.
+// 'Role "teacher" cannot DELETE students', becomes action.payload
 export const fetchStudents = createAsyncThunk(
   "students/fetchAll",
-  async () => getStudents(),
+  async (_, { rejectWithValue }) => {
+    try {
+      return await getStudents();
+    } catch (error) {
+      return rejectWithValue(getErrorMessage(error));
+    }
+  },
   {
     // Skip if a request is already running (StrictMode runs effects twice)
     condition: (_, { getState }) => getState().students.status !== "loading",
   },
 );
 
-export const createStudent = createAsyncThunk("students/create", (student) =>
-  addStudent(student),
+export const createStudent = createAsyncThunk(
+  "students/create",
+  async (student, { rejectWithValue }) => {
+    try {
+      return await addStudent(student);
+    } catch (error) {
+      return rejectWithValue(getErrorMessage(error));
+    }
+  },
 );
 
-export const editStudent = createAsyncThunk("students/update", (student) =>
-  updateStudent(student),
+export const editStudent = createAsyncThunk(
+  "students/update",
+  async (student, { rejectWithValue }) => {
+    try {
+      return await updateStudent(student);
+    } catch (error) {
+      return rejectWithValue(getErrorMessage(error));
+    }
+  },
 );
 
 export const removeStudent = createAsyncThunk(
@@ -42,7 +65,9 @@ export const removeStudent = createAsyncThunk(
       return id; // becomes action.payload in "fulfilled"
     } catch (error) {
       // custom error payload instead of the default serialized error
-      return rejectWithValue(`Could not delete student ${id}: ${error.message}`);
+      return rejectWithValue(
+        `Could not delete student ${id}: ${getErrorMessage(error)}`,
+      );
     }
   },
 );
@@ -72,6 +97,10 @@ const studentsSlice = createSlice({
     clearStudentsError(state) {
       state.error = null;
     },
+    // Logout: forget the data that belonged to the previous user
+    clearStudents() {
+      return initialState;
+    },
   },
 
   // extraReducers: respond to actions defined OUTSIDE this slice
@@ -88,7 +117,7 @@ const studentsSlice = createSlice({
       })
       .addCase(fetchStudents.rejected, (state, action) => {
         state.status = "failed";
-        state.error = action.error.message;
+        state.error = action.payload ?? action.error.message;
       })
       .addCase(createStudent.fulfilled, (state, action) => {
         state.items.push(action.payload);
@@ -106,7 +135,8 @@ const studentsSlice = createSlice({
   },
 });
 
-export const { setCourseFilter, clearStudentsError } = studentsSlice.actions;
+export const { setCourseFilter, clearStudentsError, clearStudents } =
+  studentsSlice.actions;
 export default studentsSlice.reducer;
 
 // ---------------------------------------------------------------------------

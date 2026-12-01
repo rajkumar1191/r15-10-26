@@ -1,7 +1,13 @@
 import StudentList from "./components/StudentList";
 import { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
-import { fetchStudents } from "./features/students/studentsSlice";
+import {
+  clearStudents,
+  fetchStudents,
+} from "./features/students/studentsSlice";
+import { useAuth } from "./context/AuthContext";
+import { PERMISSIONS } from "./auth/permissions";
+import Profile from "./components/Profile";
 import "./App.css";
 import StudentFormUseReducer from "./components/StudentFormUseReducer";
 import { Routes, Route } from "react-router";
@@ -32,10 +38,17 @@ const App = () => {
   const [name] = useState("Student Management");
   const dispatch = useDispatch();
 
-  // Load students once when the app starts (async thunk -> Redux store)
+  // The student API needs a token, so load students when a user logs in
+  // (or the session is restored) and clear them on logout.
+  const { user } = useAuth();
+  const userId = user?.id;
   useEffect(() => {
-    dispatch(fetchStudents());
-  }, [dispatch]);
+    if (userId) {
+      dispatch(fetchStudents());
+    } else {
+      dispatch(clearStudents());
+    }
+  }, [userId, dispatch]);
 
   // Module 10: the logged-in user lives in AuthProvider (Context).
   // Module 11: the student list lives in the Redux store (see store/store.js);
@@ -52,21 +65,21 @@ const App = () => {
   }, [name]); // triggers only on the dependency get updates
 
   /*
-    Route tree (Module 9 - React Router)
+    Route tree (Module 9 routing + Module 12 auth)
 
-    /                               Home                (index route)
-    /login                          Login
-    /students                       StudentList         (index route)
-    /students/:id                   StudentDetails      (route parameter)
-    /students/add                   Add form            (protected)
-    /students/:id/edit              Edit form           (protected)
-    /dashboard                      Dashboard > Overview        (protected, nested)
-    /dashboard/courses/:courseName  Dashboard > CourseStudents  (protected, nested)
+    /                               Home                public
+    /login                          Login               public
+    /profile                        Profile             logged in
+    /students                       StudentList         logged in (students:read)
+    /students/:id                   StudentDetails      logged in
+    /students/add                   Add form            students:create (admin, teacher)
+    /students/:id/edit              Edit form           students:update (admin, teacher)
+    /dashboard                      Dashboard > Overview        dashboard:view
+    /dashboard/courses/:courseName  Dashboard > CourseStudents  dashboard:view
     *                               NotFound            (catch-all 404)
 
-    Every page is nested in <Layout>, which renders Header/Footer + <Outlet />.
-    Static segments win over dynamic ones, so "/students/add" matches the add
-    route even though ":id" could also match "add".
+    ProtectedRoutes can be nested: the outer one checks "logged in", the
+    inner one checks a permission.
   */
   return (
     <Routes>
@@ -74,21 +87,29 @@ const App = () => {
         <Route index element={<Home />} />
         <Route path="login" element={<Login />} />
 
-        <Route path="students" >
-          <Route index element={<StudentList />} />
-          {/* students/231 */}
-          <Route path=":id" element={<StudentDetails />} />
+        {/* Any logged-in user */}
+        <Route element={<ProtectedRoute />}>
+          <Route path="profile" element={<Profile />} />
 
-          {/* Protected: only logged-in users can add or edit */}
-          {/* students/add */}
+          <Route path="students">
+            <Route index element={<StudentList />} />
+            <Route path=":id" element={<StudentDetails />} />
 
-          <Route element={<ProtectedRoute />}>
-            <Route path="add" element={<StudentFormUseReducer />} />
-            <Route path=":id/edit" element={<StudentFormUseReducer />} />
+            {/* Role-based: needs a specific permission */}
+            <Route
+              element={<ProtectedRoute permission={PERMISSIONS.CREATE_STUDENTS} />}
+            >
+              <Route path="add" element={<StudentFormUseReducer />} />
+            </Route>
+            <Route
+              element={<ProtectedRoute permission={PERMISSIONS.UPDATE_STUDENTS} />}
+            >
+              <Route path=":id/edit" element={<StudentFormUseReducer />} />
+            </Route>
           </Route>
         </Route>
 
-        <Route element={<ProtectedRoute />}>
+        <Route element={<ProtectedRoute permission={PERMISSIONS.VIEW_DASHBOARD} />}>
           <Route path="dashboard" element={<Dashboard />}>
             <Route index element={<DashboardOverview />} />
             <Route path="courses/:courseName" element={<CourseStudents />} />

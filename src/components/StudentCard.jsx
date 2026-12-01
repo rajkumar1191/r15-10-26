@@ -1,8 +1,12 @@
 import { Link, useNavigate } from "react-router";
+import { useAuth } from "../context/AuthContext";
+import { PERMISSIONS } from "../auth/permissions";
 import "./StudentCard.css";
 
 const StudentCard = ({ name, course, id, onDeleteStudent }) => {
   const navigate = useNavigate();
+  // RBAC in the UI: only show buttons the user is allowed to use
+  const { can } = useAuth();
 
   return (
     <div className="student-card">
@@ -15,20 +19,24 @@ const StudentCard = ({ name, course, id, onDeleteStudent }) => {
           Course: {course}
         </p>
       </div>
-      <button
-        className={course == "React" ? "del-button" : "button"}
-        onClick={() => onDeleteStudent(id)}
-      >
-        Delete
-      </button>
+      {can(PERMISSIONS.DELETE_STUDENTS) && (
+        <button
+          className={course == "React" ? "del-button" : "button"}
+          onClick={() => onDeleteStudent(id)}
+        >
+          Delete
+        </button>
+      )}
 
       {/* useNavigate -> navigate from code (here, from a click handler) */}
-      <button
-        className={course == "React" ? "del-button" : "button"}
-        onClick={() => navigate(`/students/${id}/edit`)}
-      >
-        Edit
-      </button>
+      {can(PERMISSIONS.UPDATE_STUDENTS) && (
+        <button
+          className={course == "React" ? "del-button" : "button"}
+          onClick={() => navigate(`/students/${id}/edit`)}
+        >
+          Edit
+        </button>
+      )}
     </div>
   );
 };

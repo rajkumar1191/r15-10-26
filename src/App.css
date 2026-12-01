@@ -47,6 +47,23 @@
     color: #991b1b;
 }
 
+.role-badge{
+    font-size: 0.75rem;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #e0e7ff;
+    color: #3730a3;
+}
+
+.token{
+    white-space: pre-wrap;
+    word-break: break-all;
+    background: #f3f4f6;
+    color: #111827;
+    padding: 10px;
+    border-radius: 8px;
+}
+
 .app.dark{
     background: #1f2937;
     color: #f3f4f6;

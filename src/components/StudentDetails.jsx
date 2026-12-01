@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { getStudentById } from "../services/studentServicesByAxios";
+import { useAuth } from "../context/AuthContext";
+import { PERMISSIONS } from "../auth/permissions";
 
 // Route: /students/:id
 // ":id" is a route parameter. For the URL /students/3, useParams() returns
@@ -8,6 +10,7 @@ import { getStudentById } from "../services/studentServicesByAxios";
 const StudentDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { can } = useAuth();
   const [student, setStudent] = useState(null);
   const [error, setError] = useState("");
 
@@ -53,9 +56,11 @@ const StudentDetails = () => {
 
       {/* navigate(-1) works like the browser Back button */}
       <button onClick={() => navigate(-1)}>Back</button>
-      <Link to={`/students/${student.id}/edit`}>
-        <button className="button">Edit</button>
-      </Link>
+      {can(PERMISSIONS.UPDATE_STUDENTS) && (
+        <Link to={`/students/${student.id}/edit`}>
+          <button className="button">Edit</button>
+        </Link>
+      )}
     </section>
   );
 };

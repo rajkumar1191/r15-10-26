@@ -495,6 +495,7 @@ A layout route that checks auth before rendering its children:
 
   Module 10 update: user now comes from AuthContext (useAuth()) instead of
   props - see section 27.
+  Module 12 update: real JWT login and role checks - see sections 39-45.
 
 ===============================================================================
 Module 10: Context API
@@ -819,6 +820,144 @@ Store layout guidelines:
   - Large lists: createEntityAdapter normalises them into { ids, entities }.
   - Lots of server data: RTK Query (part of RTK) can handle fetching and
     caching for you.
+
+===============================================================================
+Module 12: Authentication and Authorization
+  Run 3 terminals:  npm run server  |  npm run auth-server  |  npm run dev
+  Demo users: admin/admin123  teacher/teacher123  student/student123
+===============================================================================
+
+39. Authentication concepts
+---------------------------
+  Authentication (AuthN) = WHO are you?      -> login, tokens
+  Authorization  (AuthZ) = WHAT may you do?  -> roles, permissions
+
+  HTTP status codes:
+    401 Unauthorized -> not authenticated (no / invalid / expired token)
+    403 Forbidden    -> authenticated, but not allowed (wrong role)
+
+  Session-based auth: server stores the session, browser keeps a session id
+  cookie. Token-based auth (JWT): the server signs a token that contains
+  the user info; the server checks the signature instead of a session table.
+
+  Passwords: never stored as plain text. The server stores a salt + slow
+  hash (scrypt / bcrypt / argon2) and compares hashes (server/users.js).
+  Login errors say "Invalid username or password" for both cases, so an
+  attacker can't learn which usernames exist.
+
+  Golden rule: the frontend can only HIDE things. Every real check must
+  happen on the server (server/auth-server.js checks token + role on every
+  /api/students request).
+
+40. JWT authentication
+----------------------
+JSON Web Token = header.payload.signature (each part base64url)
+
+  header    {"alg":"HS256","typ":"JWT"}
+  payload   {"sub":"1","name":"Admin User","role":"admin","iat":...,"exp":...}
+  signature HMAC-SHA256(header + "." + payload, SECRET)
+
+  - Payload is ENCODED, not encrypted: anyone can read it (see /profile).
+    Never put passwords or secrets in it.
+  - Changing the payload (e.g. role -> admin) breaks the signature; only the
+    server knows the secret, so the server rejects it.
+  - exp = expiry time. Expired tokens are rejected.
+  - Sent on each request:  Authorization: Bearer <token>
+  - server/jwt.js signs/verifies by hand to show how it works; real
+    projects use a library (jsonwebtoken, jose).
+  - Client side: utils/jwt.js only DECODES for display; it never verifies.
+
+  Two tokens:
+    access token   short-lived (2 min here), sent with every API call
+    refresh token  longer-lived (30 min here), only used to get a new access
+                   token; rotated (single use) and revocable on logout
+
+41. Login flow
+--------------
+  1. Login form: username + password             (components/Login.jsx)
+  2. POST /api/auth/login                         (services/authService.js)
+  3. Server checks the password hash, then returns { accessToken, user }
+     and sets the refreshToken cookie (httpOnly)
+  4. Client keeps the access token in memory     (auth/tokenStore.js)
+     and the user in AuthContext                 (context/AuthProvider.jsx)
+  5. navigate(from, { replace: true }) back to the page the user wanted
+  6. App sees user -> dispatch(fetchStudents())
+  7. Every API call: request interceptor adds Authorization: Bearer ...
+                                                  (services/api.js)
+  Logout: POST /api/auth/logout (server revokes refresh token, clears the
+  cookie) -> clear token, user and Redux student data.
+
+42. Token storage
+-----------------
+  Where                 XSS can read it?   Survives refresh?   Notes
+  localStorage          yes                yes                 simple, riskiest
+  sessionStorage        yes                per tab             same XSS risk
+  memory (variable)     harder             no                  used for access token
+  httpOnly cookie       no (JS can't)      yes                 used for refresh token
+
+  This app:
+  - access token in memory -> lost on page refresh, so...
+  - refresh token in an httpOnly, SameSite=Strict cookie, Path=/api/auth.
+    The browser sends it automatically to /api/auth/refresh; JavaScript
+    never sees it. In production add "Secure" (HTTPS only).
+  - Vite proxies /api to the server, so the browser sees one origin and no
+    CORS/cookie configuration is needed.
+  - Module 10 kept the "user" in localStorage: fine for a demo name, but
+    never put tokens there if XSS is a concern.
+
+43. Role-Based Access Control (RBAC)
+------------------------------------
+  Users -> roles -> permissions                   (auth/permissions.js)
+
+    admin    students: read, create, update, delete; dashboard
+    teacher  students: read, create, update;         dashboard
+    student  students: read
+
+  - Check PERMISSIONS, not role names:  can("students:delete")
+    Adding a role later = one line in ROLE_PERMISSIONS.
+  - UI: hide what the user can't use
+      {can(PERMISSIONS.DELETE_STUDENTS) && <button>Delete</button>}
+    (StudentCard, StudentDetails, Header links)
+  - Routes: <ProtectedRoute permission={PERMISSIONS.VIEW_DASHBOARD} />
+  - Server: STUDENT_API_ROLES maps HTTP method -> allowed roles and answers
+    403. Try it: log in as teacher and call DELETE from the console - the
+    server refuses even though the button was only hidden.
+
+44. Protected routes (with roles)
+---------------------------------
+  const ProtectedRoute = ({ permission }) => {
+    const { user, status, can } = useAuth();
+    if (status === "checking") return <p>Checking session...</p>;
+    if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
+    if (permission && !can(permission)) return <Unauthorized />;   // 403
+    return <Outlet />;
+  };
+
+  - "checking": on page load we don't know yet if the user is logged in;
+    without this, a refresh on /dashboard would bounce to /login.
+  - Nest them: outer <ProtectedRoute /> = logged in, inner
+    <ProtectedRoute permission="students:create" /> = role check.
+
+45. Session handling
+--------------------
+  - Restore on load: AuthProvider calls /api/auth/refresh once. A valid
+    cookie gives a new access token + user, with no login form.
+  - Silent refresh: the response interceptor catches 401, calls refresh
+    ONCE (shared by parallel requests), then retries the original request.
+    _retry prevents an endless loop.
+  - Expiry: if refresh fails, notifySessionExpired() -> AuthProvider clears
+    the user and shows "Your session has expired" on the login page.
+  - Sliding session: each refresh issues a new 30-min refresh token, so an
+    active user stays logged in; 30 min of inactivity ends the session.
+  - Rotation + revocation: each refresh token works once; logout deletes it
+    on the server, so a copied cookie is useless afterwards.
+  - Multiple tabs: BroadcastChannel("auth") - logout in one tab logs out
+    the others.
+  - Logout clears user data: App dispatches clearStudents() when user
+    becomes null, so the next user never sees the previous user's data.
+  - Watch it: /profile shows the decoded token and a countdown. Wait for 0,
+    then open Students - the request gets a 401, refreshes, and succeeds
+    (Network tab: students 401 -> refresh 200 -> students 200).
 
   parent -> child -> child -> child -> child -> child -> child -> child -> props drilling
 

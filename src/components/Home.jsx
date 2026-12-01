@@ -11,9 +11,17 @@ const Home = () => {
 
   return (
     <section>
-      <h2>Welcome{user ? `, ${user}` : ""}!</h2>
-      <p>There are {students.length} students enrolled.</p>
-      <Link to="/students">View students</Link>
+      <h2>Welcome{user ? `, ${user.name}` : ""}!</h2>
+      {user ? (
+        <>
+          <p>There are {students.length} students enrolled.</p>
+          <Link to="/students">View students</Link>
+        </>
+      ) : (
+        <p>
+          <Link to="/login">Log in</Link> to see the students.
+        </p>
+      )}
     </section>
   );
 };
