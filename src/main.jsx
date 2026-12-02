@@ -959,6 +959,160 @@ JSON Web Token = header.payload.signature (each part base64url)
     then open Students - the request gets a 401, refreshes, and succeeds
     (Network tab: students 401 -> refresh 200 -> students 200).
 
+===============================================================================
+Module 14: Testing
+  npm test               run all tests once
+  npm run test:watch     re-run tests when files change
+  npm run test:coverage  also show which lines are tested (coverage/ folder)
+  npx jest StudentCard   run only files matching a name
+===============================================================================
+
+46. Introduction to testing
+---------------------------
+A test is code that runs your code and checks the result automatically.
+  - Catches bugs before users do, and catches REGRESSIONS (old features
+    broken by new changes).
+  - Lets you refactor with confidence: if the tests still pass, behaviour
+    is unchanged (we changed StudentContext -> Redux; tests would prove it).
+  - Documents how code is meant to behave.
+
+Testing pyramid (most tests at the bottom):
+  End-to-end (E2E)  few    real browser + real server (Playwright, Cypress)
+  Integration       some   several units together (component + Redux store)
+  Unit              many   one function / reducer / component in isolation
+
+Every test follows Arrange -> Act -> Assert:
+  Arrange: set up data, render, configure mocks
+  Act:     call the function / click / type
+  Assert:  expect(...) the result
+
+Good tests are fast, independent (no shared state, any order), repeatable
+(no real network or real time), and test BEHAVIOUR, not implementation.
+
+Setup in this project (Vite apps need a little config for Jest):
+  jest.config.js       jsdom environment, CSS mocking, which files to
+                       transform, where tests live
+  babel.config.cjs     JSX + ESM -> CommonJS for Jest (Vite ignores it)
+  src/test/setupTests.js   jest-dom matchers + TextEncoder for react-router
+  src/test/test-utils.jsx  renderWithProviders (store + router + auth)
+  Test files sit next to the code: StudentCard.jsx -> StudentCard.test.jsx
+
+  Note: Vitest is a Jest-compatible test runner made for Vite projects
+  (same describe/it/expect API, almost no config). Jest is still the most
+  widely used runner, so this module uses Jest.
+
+47. Jest fundamentals
+---------------------
+Structure:
+  describe("hasPermission", () => {          // group
+    it("returns false for guests", () => {   // one test (alias: test)
+      expect(hasPermission(null, "students:read")).toBe(false);
+    });
+  });
+  test.each([[a, b, expected], ...])("%s + %s", (a, b, expected) => ...)
+
+Common matchers (src/auth/permissions.test.js, server/jwt.test.js):
+  toBe(x)              same value / same reference (===)
+  toEqual(obj)         same contents (deep compare arrays/objects)
+  toMatchObject(obj)   has at least these properties
+  toContain(item)      array contains item
+  toHaveLength(n)      array/string length
+  toBeNull(), toBeTruthy(), toBeFalsy()
+  toMatch(/regex/)
+  toThrow("message")   expect(() => fn()).toThrow(...)  - wrap in a function
+  .not.                negate any matcher: expect(x).not.toBe(y)
+  expect.objectContaining({...}), expect.any(String)  - partial matches
+
+Async:  it("...", async () => { await something(); expect(...) })
+
+Lifecycle hooks: beforeAll, beforeEach, afterEach, afterAll
+
+Mocks (fakes that record how they were called):
+  const fn = jest.fn();                    // mock function
+  fn.mockReturnValue(x) / mockResolvedValue(x) / mockRejectedValue(err)
+  expect(fn).toHaveBeenCalled() / toHaveBeenCalledTimes(1)
+  expect(fn).toHaveBeenCalledWith("1")
+
+  jest.mock("../services/studentServicesByAxios");   // whole module
+    -> every export becomes a jest.fn(); each test decides what it returns.
+       No server needed, tests are fast and repeatable.
+  jest.spyOn(console, "log").mockImplementation(() => {})  // watch/silence
+  jest.resetAllMocks() / jest.restoreAllMocks() in afterEach
+
+Fake timers (server/jwt.test.js):
+  jest.useFakeTimers(); jest.setSystemTime(new Date("2026-01-01T10:01:00Z"));
+  -> test a 60-second token expiry without waiting 60 seconds.
+
+Environments: jsdom (fake browser, default here), or node for a single
+  file: put a doc comment containing  @jest-environment node  as the first
+  line of the file (see server/jwt.test.js).
+
+48. React Testing Library (RTL)
+-------------------------------
+"The more your tests resemble the way your software is used, the more
+confidence they can give you." Test what the USER sees and does, not
+state variables or class names.
+
+  render(<StudentCard ... />)              // into the jsdom document
+  screen.getByRole("button", { name: "Delete" })
+  await user.click(button)                 // userEvent.setup() first
+  expect(onDeleteStudent).toHaveBeenCalledWith("1")
+
+Queries - which element, in priority order:
+  getByRole("button" | "link" | "heading" | "combobox", { name })  <- best
+  getByLabelText, getByPlaceholderText, getByText, getByDisplayValue
+  getByTestId                                                       <- last resort
+
+Query variants:
+  getBy...    must exist now, else throws
+  queryBy...  returns null if missing -> for "is NOT shown" checks
+  findBy...   async, waits (default 1s) -> after fetches / navigation
+  getAllBy... / queryAllBy... / findAllBy... -> arrays
+  within(element).getBy...  -> search inside one part of the page
+
+userEvent (realistic interactions, all async):
+  user.click, user.type, user.clear, user.selectOptions, user.keyboard
+waitFor(() => expect(...))  -> retry an assertion until it passes
+
+jest-dom matchers: toBeInTheDocument, toHaveValue, toHaveAttribute,
+  toBeDisabled, toHaveTextContent, toBeVisible
+
+Providers: components that use Redux, the router or context must be
+rendered inside them. renderWithProviders (src/test/test-utils.jsx) wraps:
+  <Provider store={fresh store}>      preloadedState for starting data
+    <AuthContext value={fake auth}>   createAuthValue({ role: "teacher" })
+      <MemoryRouter initialEntries={[route]}>   URL kept in memory
+To test navigation, render a small <Routes> tree and assert the target page
+heading appears (Login.test.jsx, StudentFormUseReducer.test.jsx).
+
+49. Unit testing in this project
+--------------------------------
+  What                         File                                 Shows
+  Pure functions               auth/permissions.test.js             matchers, test.each
+                               utils/jwt.test.js
+  Server JWT logic             server/jwt.test.js                   toThrow, fake timers, node env
+  Reducers + selectors         features/students/studentsSlice.test.js   pure functions
+  Async thunks                 (same file)                          jest.mock API, real store
+  Components                   components/StudentCard.test.jsx      roles in UI, click handler
+                               components/ProtectedRoute.test.jsx   redirects, 403
+                               components/Login.test.jsx            typing, async errors
+                               components/StudentList.test.jsx      Redux + search + delete
+                               components/StudentFormUseReducer.test.jsx  validation, add, edit
+
+What to test:
+  - Reducers, selectors, helpers: inputs -> outputs, edge cases (empty,
+    null, unknown role, expired token).
+  - Components: what renders for each role/state, what happens on click
+    or submit, error messages, navigation.
+  - Not: third-party libraries, CSS, implementation details.
+
+Coverage (npm run test:coverage) shows untested lines. Use it to find gaps,
+not as a goal: 100% coverage with weak assertions still misses bugs.
+
+Do tests catch bugs? Try it: give the teacher role "students:delete" in
+auth/permissions.js and run npm test - the permission and StudentCard
+tests fail. Put it back and they pass.
+
   parent -> child -> child -> child -> child -> child -> child -> child -> props drilling
 
   context api
